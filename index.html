@@ -1482,6 +1482,13 @@
           </div>
           <input type="url" id="newTaskDeliveryUrl" placeholder="https://ejemplo.com/entrega o Figma, Drive, web..." class="w-full bg-[#080a0f] border border-cyan-500/40 rounded-lg p-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400">
           <p class="text-[11px] text-slate-400 mt-1">Link directo donde estará alojada la entrega cuando la tarjeta esté en revisión.</p>
+          <div class="mt-2.5 pt-2 border-t border-cyan-500/20 flex items-center justify-between">
+            <label for="newTaskDeliveryHidden" class="text-xs font-semibold text-slate-300 flex items-center gap-1.5 cursor-pointer select-none">
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+              <span>Ocultar enlace de entrega a los visitantes</span>
+            </label>
+            <input type="checkbox" id="newTaskDeliveryHidden" class="w-4 h-4 rounded text-cyan-500 bg-[#080a0f] border-white/20 focus:ring-cyan-400 cursor-pointer">
+          </div>
         </div>
 
         <!-- Opciones de Estado: Prioritario & Falta Información -->
@@ -1595,6 +1602,13 @@
         <p class="text-[11px] text-slate-400 mt-1.5">
           Este link será accesible con un botón directo para los visitantes en las columnas <strong>En Revisión</strong> y <strong>Terminado</strong>.
         </p>
+      </div>
+      <div class="mb-4 p-2.5 rounded-xl bg-cyan-950/20 border border-cyan-500/30 flex items-center justify-between">
+        <label for="customDeliveryHiddenInput" class="text-xs font-semibold text-slate-200 flex items-center gap-2 cursor-pointer select-none">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+          <span>Ocultar enlace a los visitantes</span>
+        </label>
+        <input type="checkbox" id="customDeliveryHiddenInput" class="w-4 h-4 rounded text-cyan-500 bg-[#080a0f] border-white/20 focus:ring-cyan-400 cursor-pointer">
       </div>
 
       <div class="flex items-center justify-between gap-2.5 mt-5 pt-3 border-t border-white/10">
@@ -2375,13 +2389,14 @@
     }
 
     function parseTaskDescription(rawDesc) {
-      if (!rawDesc) return { text: '', subtasks: [], order: null, workingText: '', deliveryUrl: '', pauseReason: '' };
+      if (!rawDesc) return { text: '', subtasks: [], order: null, workingText: '', deliveryUrl: '', pauseReason: '', deliveryHidden: false };
       let cleanText = rawDesc;
       let order = null;
       let subtasks = [];
       let workingText = '';
       let deliveryUrl = '';
       let pauseReason = '';
+      let deliveryHidden = false;
 
       const orderMatch = cleanText.match(/<!--order:(-?\d+)-->/);
       if (orderMatch) {
@@ -2407,6 +2422,12 @@
         cleanText = cleanText.replace(/<!--pause_reason:[\s\S]*?-->/, '').trim();
       }
 
+      const dhMatch = cleanText.match(/<!--delivery_hidden:(true|false)-->/);
+      if (dhMatch) {
+        deliveryHidden = (dhMatch[1] === 'true');
+        cleanText = cleanText.replace(/<!--delivery_hidden:(?:true|false)-->/, '').trim();
+      }
+
       const match = cleanText.match(/<!--subtasks:([\s\S]*?)-->/);
       if (match) {
         try {
@@ -2423,10 +2444,10 @@
         }
       }
 
-      return { text: cleanText.trim(), subtasks, order, workingText, deliveryUrl, pauseReason };
+      return { text: cleanText.trim(), subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden };
     }
 
-    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason) {
+    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden) {
       const clean = (text || '').trim();
       const parts = [];
       if (clean) parts.push(clean);
@@ -2438,6 +2459,9 @@
       }
       if (deliveryUrl && typeof deliveryUrl === 'string' && deliveryUrl.trim()) {
         parts.push(`<!--delivery_url:${deliveryUrl.trim()}-->`);
+      }
+      if (deliveryHidden) {
+        parts.push(`<!--delivery_hidden:true-->`);
       }
       if (pauseReason && typeof pauseReason === 'string' && pauseReason.trim()) {
         parts.push(`<!--pause_reason:${pauseReason.trim()}-->`);
@@ -2507,7 +2531,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       const existingTexts = new Set(subtasks.map(s => s.text.toLowerCase().trim()));
       const newSubtasks = [...subtasks];
       DEFAULT_SUBTASK_TEMPLATES.forEach(title => {
@@ -2516,7 +2540,7 @@
         }
       });
 
-      task.description = formatTaskDescription(text, newSubtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, newSubtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
       expandedSubtasksCards.add(taskId);
       renderBoard();
 
@@ -2539,9 +2563,9 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       subtasks.push({ text: clean, done: false, status: 'pending' });
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
       expandedSubtasksCards.add(taskId);
       renderBoard();
 
@@ -2562,11 +2586,11 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks.splice(index, 1);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
       renderBoard();
 
       try {
@@ -2637,11 +2661,11 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks[index].text = newName;
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
       currentEditingSubtask = null;
       expandedSubtasksCards.add(taskId);
@@ -2681,7 +2705,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       const currentStatus = getSubtaskStatus(subtasks[index]);
@@ -2696,7 +2720,7 @@
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2721,7 +2745,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       const currentStatus = getSubtaskStatus(subtasks[index]);
@@ -2736,7 +2760,7 @@
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2761,12 +2785,12 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2825,7 +2849,7 @@
           card.id = task.id;
           
           // Parsear descripción, subtareas, texto de trabajo, enlace de entrega y motivo de pausa anticipadamente
-          const { text: cleanDescription, subtasks, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+          const { text: cleanDescription, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
           const hasPauseReason = Boolean(pauseReason && pauseReason.trim());
 
           const rawTag = task.tag_class || '#3b82f6';
@@ -3422,6 +3446,17 @@
                         <span>${deliveryUrl ? 'Editar enlace de entrega' : 'Asignar enlace de entrega'}</span>
                       </button>
                     ` : ''}
+                    ${deliveryUrl ? `
+                      <button class="dropdown-item ${deliveryHidden ? 'text-amber-300 hover:text-amber-200 hover:bg-amber-500/10' : 'text-slate-300 hover:text-white hover:bg-white/5'}" onclick="toggleDeliveryVisibility('${task.id}', event)">
+                        ${deliveryHidden ? `
+                          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                          <span>Mostrar enlace a visitas</span>
+                        ` : `
+                          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                          <span>Ocultar enlace a visitas</span>
+                        `}
+                      </button>
+                    ` : ''}
                     <button class="dropdown-item" onclick="duplicateTask('${task.id}', event)">
                       <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -3449,27 +3484,44 @@
           if (isReviewOrDone || deliveryUrl) {
             const isDoneCol = (colId === 'done-col' || colId === 'done');
             const deliveryLabel = isDoneCol ? 'Entrega Final' : 'Entrega para Revisión';
-            if (deliveryUrl) {
+            if (deliveryUrl && (!deliveryHidden || isAdmin)) {
               deliverySectionHtml = `
-                <div class="my-2 p-2 rounded-xl bg-cyan-950/40 border border-cyan-400/40 shadow-sm" onclick="event.stopPropagation()">
+                <div class="my-2 p-2 rounded-xl ${deliveryHidden ? 'bg-amber-950/20 border border-amber-500/35' : 'bg-cyan-950/40 border border-cyan-400/40'} shadow-sm transition-all" onclick="event.stopPropagation()">
                   <div class="flex items-center justify-between gap-1.5 mb-1.5">
-                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider ${deliveryHidden ? 'text-amber-300' : 'text-cyan-300'} flex items-center gap-1.5">
                       <span class="relative flex h-2 w-2">
-                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                        <span class="relative inline-flex rounded-full h-2 w-2 bg-cyan-400"></span>
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full ${deliveryHidden ? 'bg-amber-400' : 'bg-cyan-400'} opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 ${deliveryHidden ? 'bg-amber-400' : 'bg-cyan-400'}"></span>
                       </span>
                       <span>${deliveryLabel}</span>
+                      ${(deliveryHidden && isAdmin) ? `
+                        <span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                          <span>Oculto</span>
+                        </span>
+                      ` : ''}
                     </span>
                     ${isAdmin ? `
-                      <button onclick="promptEditDeliveryUrl('${task.id}', event)" class="text-[10.5px] text-cyan-400 hover:text-white hover:underline flex items-center gap-1 font-semibold" title="Editar enlace">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                        <span>Editar</span>
-                      </button>
+                      <div class="flex items-center gap-2">
+                        <button onclick="toggleDeliveryVisibility('${task.id}', event)" class="text-[10.5px] ${deliveryHidden ? 'text-amber-400 hover:text-amber-300' : 'text-slate-400 hover:text-cyan-300'} hover:underline flex items-center gap-1 font-semibold" title="${deliveryHidden ? 'Hacer visible a los visitantes' : 'Ocultar a los visitantes'}">
+                          ${deliveryHidden ? `
+                            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            <span>Mostrar</span>
+                          ` : `
+                            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                            <span>Ocultar</span>
+                          `}
+                        </button>
+                        <button onclick="promptEditDeliveryUrl('${task.id}', event)" class="text-[10.5px] text-cyan-400 hover:text-white hover:underline flex items-center gap-1 font-semibold" title="Editar enlace">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                          <span>Editar</span>
+                        </button>
+                      </div>
                     ` : ''}
                   </div>
                   <a href="${escapeHtml(deliveryUrl)}" target="_blank" rel="noopener noreferrer" 
-                     class="w-full flex items-center justify-between gap-2 py-1.5 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs shadow-md shadow-cyan-950/50 transition-all hover:scale-[1.01] active:scale-[0.99] group">
-                    <span class="truncate">🚀 Ver Entrega</span>
+                     class="w-full flex items-center justify-between gap-2 py-1.5 px-3 rounded-lg ${deliveryHidden ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-950/50' : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-cyan-950/50'} font-extrabold text-xs shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] group">
+                    <span class="truncate">🚀 Ver Entrega${deliveryHidden ? ' (Oculto a visitas)' : ''}</span>
                     <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform">
                       <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                       <polyline points="15 3 21 3 21 9"></polyline>
@@ -3637,6 +3689,8 @@
           priority: priority
         };
 
+        const deliveryHidden = document.getElementById('newTaskDeliveryHidden') ? document.getElementById('newTaskDeliveryHidden').checked : false;
+
         if (editingId) {
           taskObj.id = editingId;
           const oldTask = tasksData.find(t => t.id === editingId);
@@ -3644,7 +3698,7 @@
           
           // Preservar subtareas y orden existentes
           const { subtasks, order } = parseTaskDescription(oldTask ? oldTask.description : '');
-          taskObj.description = formatTaskDescription(desc, subtasks, order, workingText, deliveryUrl, pauseReason);
+          taskObj.description = formatTaskDescription(desc, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
           const res = await fetch(`${SUPABASE_URL}?id=eq.${editingId}`, {
             method: 'PATCH',
@@ -3656,7 +3710,7 @@
           if (idx !== -1) tasksData[idx] = taskObj;
         } else {
           taskObj.id = 't' + Date.now();
-          taskObj.description = formatTaskDescription(desc, [], 0, workingText, deliveryUrl, pauseReason);
+          taskObj.description = formatTaskDescription(desc, [], 0, workingText, deliveryUrl, pauseReason, deliveryHidden);
           const res = await fetch(SUPABASE_URL, {
             method: 'POST',
             headers: HEADERS,
@@ -3685,12 +3739,14 @@
       document.getElementById('editingTaskId').value = task.id;
       document.getElementById('newTaskTitle').value = task.title;
       
-      const { text, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       document.getElementById('newTaskDesc').value = text;
       const wtInput = document.getElementById('newTaskWorkingText');
       if (wtInput) wtInput.value = workingText || '';
       const duInput = document.getElementById('newTaskDeliveryUrl');
       if (duInput) duInput.value = deliveryUrl || '';
+      const dhInput = document.getElementById('newTaskDeliveryHidden');
+      if (dhInput) dhInput.checked = Boolean(deliveryHidden);
       const prInput = document.getElementById('newTaskPauseReason');
       if (prInput) prInput.value = pauseReason || '';
       document.getElementById('newTaskPriority').checked = task.priority;
@@ -3723,10 +3779,10 @@
         const newId = 't' + Date.now();
         
         // Copiar subtareas con estado desmarcado para empezar fresco y calcular orden siguiente
-        const { text, subtasks, order, workingText, deliveryUrl, pauseReason } = parseTaskDescription(original.description);
+        const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(original.description);
         const freshSubtasks = subtasks.map(s => ({ text: s.text, done: false, status: 'pending' }));
         const newOrder = (order !== null && !isNaN(order)) ? order + 1 : null;
-        const newDesc = formatTaskDescription(text, freshSubtasks, newOrder, workingText, deliveryUrl, pauseReason);
+        const newDesc = formatTaskDescription(text, freshSubtasks, newOrder, workingText, deliveryUrl, pauseReason, deliveryHidden);
 
         const newTask = {
           id: newId,
@@ -3785,6 +3841,8 @@
       if (wtInput) wtInput.value = '';
       const duInput = document.getElementById('newTaskDeliveryUrl');
       if (duInput) duInput.value = '';
+      const dhInput = document.getElementById('newTaskDeliveryHidden');
+      if (dhInput) dhInput.checked = false;
       const prInput = document.getElementById('newTaskPauseReason');
       if (prInput) prInput.value = '';
       const prGroup = document.getElementById('pauseReasonGroup');
@@ -3803,6 +3861,8 @@
       if (wtInput) wtInput.value = '';
       const duInput = document.getElementById('newTaskDeliveryUrl');
       if (duInput) duInput.value = '';
+      const dhInput = document.getElementById('newTaskDeliveryHidden');
+      if (dhInput) dhInput.checked = false;
       const prInput = document.getElementById('newTaskPauseReason');
       if (prInput) prInput.value = '';
       const prGroup = document.getElementById('pauseReasonGroup');
@@ -3846,7 +3906,7 @@
       const cb = parseInt(hexClean.substring(4, 6), 16) || 246;
       const rgb = `${cr}, ${cg}, ${cb}`;
 
-      const { text: cleanDescription, subtasks, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text: cleanDescription, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       const activeWorkingModalSubtasks = subtasks.filter(s => getSubtaskStatus(s) === 'working');
       let computedDefaultModalText = 'Trabajando...';
       if (activeWorkingModalSubtasks.length > 0) {
@@ -3998,21 +4058,40 @@
         </div>
 
         <!-- Sección de Entrega (En Revisión, Terminado o con enlace asignado) -->
-        ${(colId === 'review' || colId === 'done-col' || colId === 'done' || deliveryUrl) ? `
-          <div class="mb-4 p-4 rounded-xl bg-gradient-to-br from-cyan-950/60 via-[#0a121e] to-slate-900 border border-cyan-500/40 shadow-xl shadow-cyan-950/40 relative overflow-hidden">
-            <div class="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-cyan-500/20">
+        ${((colId === 'review' || colId === 'done-col' || colId === 'done' || deliveryUrl) && (!deliveryHidden || isAdmin)) ? `
+          <div class="mb-4 p-4 rounded-xl bg-gradient-to-br ${deliveryHidden ? 'from-amber-950/40 via-[#0a121e] to-slate-900 border-amber-500/40 shadow-amber-950/40' : 'from-cyan-950/60 via-[#0a121e] to-slate-900 border-cyan-500/40 shadow-cyan-950/40'} border shadow-xl relative overflow-hidden">
+            <div class="flex items-center justify-between gap-2 mb-2 pb-2 border-b ${deliveryHidden ? 'border-amber-500/20' : 'border-cyan-500/20'}">
               <div class="flex items-center gap-2">
                 <span class="relative flex h-2.5 w-2.5">
-                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                  <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-400"></span>
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full ${deliveryHidden ? 'bg-amber-400' : 'bg-cyan-400'} opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-2.5 w-2.5 ${deliveryHidden ? 'bg-amber-400' : 'bg-cyan-400'}"></span>
                 </span>
-                <span class="text-xs font-extrabold uppercase tracking-wider text-cyan-300">${(colId === 'done-col' || colId === 'done') ? 'Entrega Final' : 'Entrega para Revisión'}</span>
+                <span class="text-xs font-extrabold uppercase tracking-wider ${deliveryHidden ? 'text-amber-300' : 'text-cyan-300'}">${(colId === 'done-col' || colId === 'done') ? 'Entrega Final' : 'Entrega para Revisión'}</span>
+                ${(deliveryHidden && isAdmin) ? `
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                    Oculto a visitas
+                  </span>
+                ` : ''}
               </div>
               ${isAdmin ? `
-                <button onclick="promptEditDeliveryUrl('${task.id}', event)" class="text-xs text-cyan-400 hover:text-white flex items-center gap-1 font-semibold hover:underline transition-colors">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                  <span>${deliveryUrl ? 'Editar enlace' : '+ Asignar enlace'}</span>
-                </button>
+                <div class="flex items-center gap-2.5">
+                  ${deliveryUrl ? `
+                    <button onclick="toggleDeliveryVisibility('${task.id}', event)" class="text-xs ${deliveryHidden ? 'text-amber-400 hover:text-amber-300' : 'text-slate-400 hover:text-cyan-300'} flex items-center gap-1 font-semibold hover:underline transition-colors" title="${deliveryHidden ? 'Mostrar a los visitantes' : 'Ocultar a los visitantes'}">
+                      ${deliveryHidden ? `
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                        <span>Mostrar a visitas</span>
+                      ` : `
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                        <span>Ocultar a visitas</span>
+                      `}
+                    </button>
+                  ` : ''}
+                  <button onclick="promptEditDeliveryUrl('${task.id}', event)" class="text-xs text-cyan-400 hover:text-white flex items-center gap-1 font-semibold hover:underline transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                    <span>${deliveryUrl ? 'Editar enlace' : '+ Asignar enlace'}</span>
+                  </button>
+                </div>
               ` : ''}
             </div>
 
@@ -4022,8 +4101,8 @@
               </p>
               <div class="flex items-center gap-3 flex-wrap">
                 <a href="${escapeHtml(deliveryUrl)}" target="_blank" rel="noopener noreferrer" 
-                   class="inline-flex items-center gap-2 py-2 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-cyan-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]">
-                  <span>🚀 Abrir Entrega en nueva pestaña</span>
+                   class="inline-flex items-center gap-2 py-2 px-4 rounded-xl ${deliveryHidden ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/25' : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-cyan-500/25'} font-extrabold text-xs shadow-lg transition-all hover:scale-[1.02] active:scale-[0.98]">
+                  <span>🚀 Abrir Entrega en nueva pestaña${deliveryHidden ? ' (Oculto a visitas)' : ''}</span>
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
                 </a>
                 <span class="text-[11px] font-mono text-cyan-400/80 truncate max-w-sm select-all bg-black/40 px-2.5 py-1.5 rounded-lg border border-cyan-500/20">
@@ -4180,10 +4259,10 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
+      const { text, subtasks, order, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       const cleanVal = (newText || '').trim();
 
-      task.description = formatTaskDescription(text, subtasks, order, cleanVal, deliveryUrl, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, cleanVal, deliveryUrl, pauseReason, deliveryHidden);
 
       // Si se ingresó un texto y la tarjeta aún no tenía ':working', activarlo
       const rawTag = task.tag_class || '#3b82f6';
@@ -4256,8 +4335,8 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, textVal, deliveryUrl, pauseReason);
+      const { text, subtasks, order, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      task.description = formatTaskDescription(text, subtasks, order, textVal, deliveryUrl, pauseReason, deliveryHidden);
 
       // Si se escribe un texto personalizado y la tarjeta no tenía activo el estado :working, activarlo
       const rawTag = task.tag_class || '#3b82f6';
@@ -4287,6 +4366,39 @@
       }
     }
 
+    async function toggleDeliveryVisibility(taskId, event) {
+      if (!isAdmin) return;
+      if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+      closeAllCardMenus();
+      const task = tasksData.find(t => t.id === taskId);
+      if (!task) return;
+
+      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const newHidden = !deliveryHidden;
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, newHidden);
+
+      renderBoard();
+
+      const detailModal = document.getElementById('cardDetailModal');
+      if (detailModal && detailModal.classList.contains('active')) {
+        openCardDetailModal(taskId);
+      }
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}?id=eq.${taskId}`, {
+          method: 'PATCH',
+          headers: HEADERS,
+          body: JSON.stringify({ description: task.description })
+        });
+        if (!res.ok) console.warn("Aviso al alternar visibilidad de entrega:", await res.text());
+      } catch(e) {
+        console.error("Error al alternar visibilidad de entrega:", e);
+      }
+    }
+
     function promptEditDeliveryUrl(taskId, event) {
       if (!isAdmin) return;
       if (event) {
@@ -4297,10 +4409,12 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { deliveryUrl } = parseTaskDescription(task.description);
+      const { deliveryUrl, deliveryHidden } = parseTaskDescription(task.description);
       document.getElementById('editDeliveryTaskId').value = taskId;
       const input = document.getElementById('customDeliveryUrlInput');
       input.value = deliveryUrl || '';
+      const hiddenInput = document.getElementById('customDeliveryHiddenInput');
+      if (hiddenInput) hiddenInput.checked = Boolean(deliveryHidden);
 
       document.getElementById('editDeliveryUrlModal').classList.add('active');
       input.focus();
@@ -4332,8 +4446,10 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
+      const hiddenInput = document.getElementById('customDeliveryHiddenInput');
+      const hiddenVal = hiddenInput ? hiddenInput.checked : false;
       const { text, subtasks, order, workingText, pauseReason } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, urlVal, pauseReason);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, urlVal, pauseReason, hiddenVal);
 
       renderBoard();
       closeEditDeliveryUrlModal();
@@ -4387,8 +4503,8 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, '');
+      const { text, subtasks, order, workingText, deliveryUrl, deliveryHidden } = parseTaskDescription(task.description);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, '', deliveryHidden);
 
       renderBoard();
       closeEditPauseReasonModal();
@@ -4417,8 +4533,8 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, reasonVal);
+      const { text, subtasks, order, workingText, deliveryUrl, deliveryHidden } = parseTaskDescription(task.description);
+      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, reasonVal, deliveryHidden);
 
       // Si se ingresó un motivo y la tarjeta aún no tenía el estado ':missing_info', activarlo automáticamente
       const rawTag = task.tag_class || '#3b82f6';
@@ -4500,8 +4616,8 @@
       const updates = [];
       if (sameProjectCards.length > 0) {
         sameProjectCards.forEach((t, idx) => {
-          const { text, subtasks, workingText, deliveryUrl, pauseReason } = parseTaskDescription(t.description);
-          t.description = formatTaskDescription(text, subtasks, idx, workingText, deliveryUrl, pauseReason);
+          const { text, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(t.description);
+          t.description = formatTaskDescription(text, subtasks, idx, workingText, deliveryUrl, pauseReason, deliveryHidden);
           const payload = { description: t.description };
           if (t.id === id && colChanged) {
             payload.col_id = newColId;
@@ -4516,8 +4632,8 @@
           );
         });
       } else if (colChanged) {
-        const { text, subtasks, workingText, deliveryUrl, pauseReason } = parseTaskDescription(task.description);
-        task.description = formatTaskDescription(text, subtasks, 0, workingText, deliveryUrl, pauseReason);
+        const { text, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+        task.description = formatTaskDescription(text, subtasks, 0, workingText, deliveryUrl, pauseReason, deliveryHidden);
         updates.push(
           fetch(`${SUPABASE_URL}?id=eq.${id}`, {
             method: 'PATCH',
