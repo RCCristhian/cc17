@@ -145,6 +145,17 @@
         overflow-x: hidden !important;
       }
 
+      /* Más aire en la columna de En Progreso para que las letras de Trabajando no choquen con la tarjeta de arriba */
+      .kanban-column-progress .kanban-cards {
+        padding-top: 1.95rem !important;
+        gap: 2.15rem !important;
+      }
+
+      .kanban-column-progress .working-outer-badge {
+        top: -22px !important;
+        left: 12px !important;
+      }
+
       .kanban-card {
         padding: 0.85rem !important;
       }
@@ -179,6 +190,11 @@
       min-height: 220px;
       overscroll-behavior: none;
       -webkit-overflow-scrolling: touch;
+    }
+
+    .kanban-column-progress .kanban-cards {
+      padding-top: 1.85rem;
+      gap: 1.85rem;
     }
 
     .working-outer-badge {
@@ -876,7 +892,6 @@
     }
 
     .kanban-card.is-active-working {
-      margin-top: 1.65rem !important;
       animation: workingCardPulse 3s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
       border-width: 1px !important;
     }
