@@ -2389,9 +2389,10 @@
     }
 
     function parseTaskDescription(rawDesc) {
-      if (!rawDesc) return { text: '', subtasks: [], order: null, workingText: '', deliveryUrl: '', pauseReason: '', deliveryHidden: false };
+      if (!rawDesc) return { text: '', subtasks: [], order: null, colOrder: null, workingText: '', deliveryUrl: '', pauseReason: '', deliveryHidden: false };
       let cleanText = rawDesc;
       let order = null;
+      let colOrder = null;
       let subtasks = [];
       let workingText = '';
       let deliveryUrl = '';
@@ -2402,6 +2403,12 @@
       if (orderMatch) {
         order = parseInt(orderMatch[1], 10);
         cleanText = cleanText.replace(/<!--order:-?\d+-->/, '').trim();
+      }
+
+      const colOrderMatch = cleanText.match(/<!--col_order:(-?\d+)-->/);
+      if (colOrderMatch) {
+        colOrder = parseInt(colOrderMatch[1], 10);
+        cleanText = cleanText.replace(/<!--col_order:-?\d+-->/, '').trim();
       }
 
       const wtMatch = cleanText.match(/<!--working_text:([\s\S]*?)-->/);
@@ -2444,15 +2451,18 @@
         }
       }
 
-      return { text: cleanText.trim(), subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden };
+      return { text: cleanText.trim(), subtasks, order, colOrder, workingText, deliveryUrl, pauseReason, deliveryHidden };
     }
 
-    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden) {
+    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden, colOrder) {
       const clean = (text || '').trim();
       const parts = [];
       if (clean) parts.push(clean);
       if (order !== undefined && order !== null && !isNaN(order)) {
         parts.push(`<!--order:${order}-->`);
+      }
+      if (colOrder !== undefined && colOrder !== null && !isNaN(colOrder)) {
+        parts.push(`<!--col_order:${colOrder}-->`);
       }
       if (workingText && typeof workingText === 'string' && workingText.trim()) {
         parts.push(`<!--working_text:${workingText.trim()}-->`);
@@ -2472,11 +2482,67 @@
       return parts.join('\n\n').trim();
     }
 
+    /** Preserves all existing metadata tags in task.description while applying overrides. */
+    function updateTaskDescriptionMeta(rawDesc, overrides = {}) {
+      const parsed = parseTaskDescription(rawDesc);
+      const merged = { ...parsed, ...overrides };
+      return formatTaskDescription(
+        merged.text,
+        merged.subtasks,
+        merged.order,
+        merged.workingText,
+        merged.deliveryUrl,
+        merged.pauseReason,
+        merged.deliveryHidden,
+        merged.colOrder
+      );
+    }
+
     function getTaskOrder(task) {
       if (!task) return null;
       const { order } = parseTaskDescription(task.description);
       if (order !== null && !isNaN(order)) return order;
       return null;
+    }
+
+    function getTaskColOrder(task) {
+      if (!task) return null;
+      const { colOrder } = parseTaskDescription(task.description);
+      if (colOrder !== null && !isNaN(colOrder)) return colOrder;
+      return null;
+    }
+
+    /** Sorts column tasks by explicit column position first, falling back to project grouping. */
+    function compareColumnTasks(a, b) {
+      const colOrderA = getTaskColOrder(a);
+      const colOrderB = getTaskColOrder(b);
+
+      if (colOrderA !== null && colOrderB !== null) {
+        if (colOrderA !== colOrderB) return colOrderA - colOrderB;
+      } else if (colOrderA !== null) {
+        return -1;
+      } else if (colOrderB !== null) {
+        return 1;
+      }
+
+      const pCompare = (a.project || '').localeCompare(b.project || '', undefined, { sensitivity: 'base' });
+      if (pCompare !== 0) return pCompare;
+
+      const orderA = getTaskOrder(a);
+      const orderB = getTaskOrder(b);
+
+      if (orderA !== null && orderB !== null) {
+        if (orderA !== orderB) return orderA - orderB;
+      } else if (orderA !== null) {
+        return -1;
+      } else if (orderB !== null) {
+        return 1;
+      }
+
+      const prioDiff = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
+      if (prioDiff !== 0) return prioDiff;
+
+      return tasksData.indexOf(a) - tasksData.indexOf(b);
     }
 
     function toggleCardMenu(taskId, event) {
@@ -2531,7 +2597,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       const existingTexts = new Set(subtasks.map(s => s.text.toLowerCase().trim()));
       const newSubtasks = [...subtasks];
       DEFAULT_SUBTASK_TEMPLATES.forEach(title => {
@@ -2540,7 +2606,7 @@
         }
       });
 
-      task.description = formatTaskDescription(text, newSubtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks: newSubtasks });
       expandedSubtasksCards.add(taskId);
       renderBoard();
 
@@ -2563,9 +2629,9 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       subtasks.push({ text: clean, done: false, status: 'pending' });
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
       expandedSubtasksCards.add(taskId);
       renderBoard();
 
@@ -2586,11 +2652,11 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks.splice(index, 1);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
       renderBoard();
 
       try {
@@ -2661,11 +2727,11 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks[index].text = newName;
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
 
       currentEditingSubtask = null;
       expandedSubtasksCards.add(taskId);
@@ -2705,7 +2771,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       const currentStatus = getSubtaskStatus(subtasks[index]);
@@ -2720,7 +2786,7 @@
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2745,7 +2811,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       const currentStatus = getSubtaskStatus(subtasks[index]);
@@ -2760,7 +2826,7 @@
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2785,12 +2851,12 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { subtasks } = parseTaskDescription(task.description);
       if (!subtasks[index]) return;
 
       subtasks[index].status = nextStatus;
       subtasks[index].done = (nextStatus === 'done');
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
 
       expandedSubtasksCards.add(taskId);
       renderBoard();
@@ -2821,27 +2887,8 @@
           colTasks = colTasks.filter(t => t.project === currentProjectFilter);
         }
 
-        // 2. Ordenar y agrupar siempre por proyectos en todas las columnas
-        colTasks.sort((a, b) => {
-          const pCompare = (a.project || '').localeCompare(b.project || '', undefined, { sensitivity: 'base' });
-          if (pCompare !== 0) return pCompare;
-
-          const orderA = getTaskOrder(a);
-          const orderB = getTaskOrder(b);
-
-          if (orderA !== null && orderB !== null) {
-            if (orderA !== orderB) return orderA - orderB;
-          } else if (orderA !== null) {
-            return -1;
-          } else if (orderB !== null) {
-            return 1;
-          }
-
-          const prioDiff = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
-          if (prioDiff !== 0) return prioDiff;
-
-          return tasksData.indexOf(a) - tasksData.indexOf(b);
-        });
+        // 2. Ordenar por posición libre de columna (si existe) o agrupado por proyectos
+        colTasks.sort(compareColumnTasks);
         
         colTasks.forEach(task => {
           const card = document.createElement('div');
@@ -3697,8 +3744,13 @@
           taskObj.col_id = oldTask ? oldTask.col_id : 'todo';
           
           // Preservar subtareas y orden existentes
-          const { subtasks, order } = parseTaskDescription(oldTask ? oldTask.description : '');
-          taskObj.description = formatTaskDescription(desc, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden);
+          taskObj.description = updateTaskDescriptionMeta(oldTask ? oldTask.description : '', {
+            text: desc,
+            workingText,
+            deliveryUrl,
+            pauseReason,
+            deliveryHidden
+          });
 
           const res = await fetch(`${SUPABASE_URL}?id=eq.${editingId}`, {
             method: 'PATCH',
@@ -3710,7 +3762,7 @@
           if (idx !== -1) tasksData[idx] = taskObj;
         } else {
           taskObj.id = 't' + Date.now();
-          taskObj.description = formatTaskDescription(desc, [], 0, workingText, deliveryUrl, pauseReason, deliveryHidden);
+          taskObj.description = formatTaskDescription(desc, [], 0, workingText, deliveryUrl, pauseReason, deliveryHidden, null);
           const res = await fetch(SUPABASE_URL, {
             method: 'POST',
             headers: HEADERS,
@@ -3779,10 +3831,13 @@
         const newId = 't' + Date.now();
         
         // Copiar subtareas con estado desmarcado para empezar fresco y calcular orden siguiente
-        const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(original.description);
+        const { subtasks, order } = parseTaskDescription(original.description);
         const freshSubtasks = subtasks.map(s => ({ text: s.text, done: false, status: 'pending' }));
         const newOrder = (order !== null && !isNaN(order)) ? order + 1 : null;
-        const newDesc = formatTaskDescription(text, freshSubtasks, newOrder, workingText, deliveryUrl, pauseReason, deliveryHidden);
+        const newDesc = updateTaskDescriptionMeta(original.description, {
+          subtasks: freshSubtasks,
+          order: newOrder
+        });
 
         const newTask = {
           id: newId,
@@ -4259,10 +4314,8 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
       const cleanVal = (newText || '').trim();
-
-      task.description = formatTaskDescription(text, subtasks, order, cleanVal, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { workingText: cleanVal });
 
       // Si se ingresó un texto y la tarjeta aún no tenía ':working', activarlo
       const rawTag = task.tag_class || '#3b82f6';
@@ -4335,8 +4388,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, textVal, deliveryUrl, pauseReason, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { workingText: textVal });
 
       // Si se escribe un texto personalizado y la tarjeta no tenía activo el estado :working, activarlo
       const rawTag = task.tag_class || '#3b82f6';
@@ -4376,9 +4428,9 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
+      const { deliveryHidden } = parseTaskDescription(task.description);
       const newHidden = !deliveryHidden;
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, newHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { deliveryHidden: newHidden });
 
       renderBoard();
 
@@ -4448,8 +4500,7 @@
 
       const hiddenInput = document.getElementById('customDeliveryHiddenInput');
       const hiddenVal = hiddenInput ? hiddenInput.checked : false;
-      const { text, subtasks, order, workingText, pauseReason } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, urlVal, pauseReason, hiddenVal);
+      task.description = updateTaskDescriptionMeta(task.description, { deliveryUrl: urlVal, deliveryHidden: hiddenVal });
 
       renderBoard();
       closeEditDeliveryUrlModal();
@@ -4503,8 +4554,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, deliveryHidden } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, '', deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { pauseReason: '' });
 
       renderBoard();
       closeEditPauseReasonModal();
@@ -4533,8 +4583,7 @@
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
-      const { text, subtasks, order, workingText, deliveryUrl, deliveryHidden } = parseTaskDescription(task.description);
-      task.description = formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, reasonVal, deliveryHidden);
+      task.description = updateTaskDescriptionMeta(task.description, { pauseReason: reasonVal });
 
       // Si se ingresó un motivo y la tarjeta aún no tenía el estado ':missing_info', activarlo automáticamente
       const rawTag = task.tag_class || '#3b82f6';
@@ -4595,6 +4644,39 @@
       }
 
       const colChanged = (task.col_id !== newColId);
+      const isFiltered = Boolean(currentProjectFilter && currentProjectFilter !== 'ALL');
+      const domTasks = [...targetCol.querySelectorAll('.kanban-card')]
+        .map(el => tasksData.find(t => t.id === el.id))
+        .filter(Boolean);
+
+      // Calcular el orden completo resultante de la columna (incluso si hay filtro de proyecto activo)
+      let orderedColTasks;
+      if (!isFiltered) {
+        const domIds = new Set(domTasks.map(t => t.id));
+        const missingFromDom = tasksData
+          .filter(t => t.col_id === newColId && t.id !== id && !domIds.has(t.id))
+          .sort(compareColumnTasks);
+        orderedColTasks = [...domTasks, ...missingFromDom];
+      } else {
+        const visibleIds = new Set(domTasks.map(t => t.id));
+        if (!colChanged) {
+          const fullSorted = tasksData.filter(t => t.col_id === newColId).sort(compareColumnTasks);
+          let domIdx = 0;
+          orderedColTasks = fullSorted.map(t => (visibleIds.has(t.id) && domIdx < domTasks.length) ? domTasks[domIdx++] : t);
+        } else {
+          const fullWithoutMoved = tasksData.filter(t => t.col_id === newColId && t.id !== id).sort(compareColumnTasks);
+          const movedDomIdx = domTasks.findIndex(t => t.id === id);
+          const nextVisibleTask = (movedDomIdx !== -1 && movedDomIdx + 1 < domTasks.length) ? domTasks[movedDomIdx + 1] : null;
+          const insertPos = nextVisibleTask ? fullWithoutMoved.findIndex(t => t.id === nextVisibleTask.id) : -1;
+          if (insertPos !== -1) {
+            fullWithoutMoved.splice(insertPos, 0, task);
+          } else {
+            fullWithoutMoved.push(task);
+          }
+          orderedColTasks = fullWithoutMoved;
+        }
+      }
+
       if (colChanged) {
         task.col_id = newColId;
         // Si sale de en-progreso, limpiar el estado ':working'
@@ -4607,19 +4689,22 @@
         }
       }
 
-      // Reordenar las tarjetas de este proyecto según la posición visual resultante en la columna
-      const domCards = [...targetCol.querySelectorAll('.kanban-card')];
-      const sameProjectCards = domCards
-        .map(el => tasksData.find(t => t.id === el.id))
-        .filter(t => t && (t.project || '').trim().toLowerCase() === (task.project || '').trim().toLowerCase());
-
+      // Persistir la posición libre exacta en columna (col_order) y el orden interno por proyecto (order)
+      const projectCounters = {};
       const updates = [];
-      if (sameProjectCards.length > 0) {
-        sameProjectCards.forEach((t, idx) => {
-          const { text, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(t.description);
-          t.description = formatTaskDescription(text, subtasks, idx, workingText, deliveryUrl, pauseReason, deliveryHidden);
-          const payload = { description: t.description };
-          if (t.id === id && colChanged) {
+      orderedColTasks.forEach((t, idx) => {
+        const projKey = (t.project || '').trim().toLowerCase();
+        const projIdx = projectCounters[projKey] || 0;
+        projectCounters[projKey] = projIdx + 1;
+
+        const oldDesc = t.description;
+        const newDesc = updateTaskDescriptionMeta(oldDesc, { order: projIdx, colOrder: idx });
+        const isMovedTask = (t.id === id);
+
+        if (newDesc !== oldDesc || (isMovedTask && colChanged)) {
+          t.description = newDesc;
+          const payload = { description: newDesc };
+          if (isMovedTask && colChanged) {
             payload.col_id = newColId;
             payload.tag_class = t.tag_class;
           }
@@ -4630,18 +4715,8 @@
               body: JSON.stringify(payload)
             })
           );
-        });
-      } else if (colChanged) {
-        const { text, subtasks, workingText, deliveryUrl, pauseReason, deliveryHidden } = parseTaskDescription(task.description);
-        task.description = formatTaskDescription(text, subtasks, 0, workingText, deliveryUrl, pauseReason, deliveryHidden);
-        updates.push(
-          fetch(`${SUPABASE_URL}?id=eq.${id}`, {
-            method: 'PATCH',
-            headers: HEADERS,
-            body: JSON.stringify({ col_id: newColId, tag_class: task.tag_class, description: task.description })
-          })
-        );
-      }
+        }
+      });
 
       renderBoard();
       draggedCard = null;
@@ -4654,15 +4729,24 @@
     }
 
     document.querySelectorAll('.dropzone').forEach(zone => {
+      zone.addEventListener('dragenter', e => {
+        if (!isAdmin) return;
+        e.preventDefault();
+      });
+
       zone.addEventListener('dragover', e => {
         if (!isAdmin) return;
         e.preventDefault();
         const afterElement = getDragAfterElement(zone, e.clientY);
         if (draggedCard) {
           if (afterElement == null) {
-            zone.appendChild(draggedCard);
+            if (zone.lastElementChild !== draggedCard) {
+              zone.appendChild(draggedCard);
+            }
           } else {
-            zone.insertBefore(draggedCard, afterElement);
+            if (draggedCard.parentElement !== zone || draggedCard.nextElementSibling !== afterElement) {
+              zone.insertBefore(draggedCard, afterElement);
+            }
           }
         }
       });
