@@ -1306,6 +1306,18 @@
         <span class="sm:hidden">Proyectos</span>
       </button>
 
+      <!-- Control de Descanso Automático (Visible solo para Administrador) -->
+      <button id="adminAutoRestBtn" onclick="toggleAutoRestMode()" 
+              style="display: none;"
+              class="items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold bg-[#131722] hover:bg-[#1a2030] text-slate-200 border border-white/15 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition-all shadow-md hover:scale-[1.02] active:scale-[0.98] shrink-0"
+              title="Activar o desactivar modo Descansando automático">
+        <span id="adminAutoRestCheck" class="w-4 h-4 rounded flex items-center justify-center border transition-all shrink-0"></span>
+        <span id="adminAutoRestLabel" class="whitespace-nowrap">
+          <span class="hidden sm:inline">Descanso Auto</span>
+          <span class="sm:hidden">Descanso</span>
+        </span>
+      </button>
+
       <button id="btnNewTask" onclick="openAddModal()" class="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-all shadow-lg shadow-blue-600/30 hover:shadow-blue-500/50 hover:scale-[1.02] active:scale-[0.98]">
         <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
         <span class="hidden sm:inline">Nueva Tarjeta</span>
@@ -1917,6 +1929,7 @@
           loadVisitsCountBadge();
         }
       }
+      updateAutoRestUI();
 
       if (authBtn && authIcon) {
         if (isAdmin) {
@@ -2345,7 +2358,17 @@
         const res = await fetch(SUPABASE_URL, { headers: HEADERS });
         if (!res.ok) throw new Error('Error al conectar con la base de datos: ' + res.status);
         const rawTasks = await res.json();
-        tasksData = Array.isArray(rawTasks) ? rawTasks.filter(t => t.col_id !== 'system_internal' && !(t.id && t.id.startsWith('system_'))) : [];
+        if (Array.isArray(rawTasks)) {
+          const schedRow = rawTasks.find(t => t.id === 'system_schedule_config');
+          if (schedRow) {
+            applyScheduleConfigRow(schedRow);
+          }
+          tasksData = rawTasks.filter(t => t.col_id !== 'system_internal' && !(t.id && t.id.startsWith('system_')));
+        } else {
+          tasksData = [];
+        }
+        updateAutoRestUI();
+        lastOffHoursStatus = isOffHours();
         renderBoard();
       } catch (e) {
         console.error(e);
@@ -3941,6 +3964,7 @@
 
     // Modal para detalle ampliado de tarjeta (Doble Clic)
     let modalDetailSubtasksExpanded = false;
+    let currentDetailTaskId = null;
 
     function openCardDetailModal(taskId, event) {
       if (event) {
@@ -3949,6 +3973,7 @@
       }
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
+      currentDetailTaskId = taskId;
 
       const rawTag = task.tag_class || '#3b82f6';
       const isWorking = rawTag.includes(':working');
@@ -4971,7 +4996,22 @@
     // --- SISTEMA DE HORARIOS Y DESCANSO (PERÚ UTC-5) ---
     // Horario laboral: Lunes a Viernes de 8:00 am a 6:30 pm.
     // Horario de descanso: Fines de semana (Sáb y Dom) y Lun-Vie de 6:30 pm a 8:00 am.
-    function isOffHours() {
+    // autoRestEnabled === false desactiva temporalmente el estado "Descansando" para trabajar fuera de horario o en días libres.
+    let autoRestEnabled = true;
+
+    function applyScheduleConfigRow(row) {
+      if (!row || !row.description) return;
+      try {
+        const cfg = JSON.parse(row.description);
+        if (cfg && typeof cfg.autoRestEnabled === 'boolean') {
+          autoRestEnabled = cfg.autoRestEnabled;
+        }
+      } catch (e) {
+        console.warn("Error leyendo configuración de descanso:", e);
+      }
+    }
+
+    function isScheduleOffHours() {
       try {
         const now = new Date();
         const peruDateStr = now.toLocaleString('en-US', { timeZone: 'America/Lima' });
@@ -4997,14 +5037,152 @@
       }
     }
 
+    function isOffHours() {
+      if (!autoRestEnabled) return false;
+      return isScheduleOffHours();
+    }
+
+    function updateAutoRestUI() {
+      const btn = document.getElementById('adminAutoRestBtn');
+      const chk = document.getElementById('adminAutoRestCheck');
+      const lbl = document.getElementById('adminAutoRestLabel');
+      if (!btn || !chk) return;
+
+      if (!isAdmin) {
+        btn.style.display = 'none';
+        return;
+      }
+
+      btn.style.display = 'inline-flex';
+      const scheduleOff = isScheduleOffHours();
+
+      if (autoRestEnabled) {
+        chk.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+        if (scheduleOff) {
+          btn.className = "items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/45 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition-all shadow-md hover:scale-[1.02] active:scale-[0.98] shrink-0";
+          chk.className = "w-4 h-4 rounded flex items-center justify-center border border-indigo-400 bg-indigo-500 text-white transition-all shrink-0";
+        } else {
+          btn.className = "items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold bg-[#131722] hover:bg-[#1a2030] text-slate-200 border border-white/15 hover:border-white/25 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition-all shadow-md hover:scale-[1.02] active:scale-[0.98] shrink-0";
+          chk.className = "w-4 h-4 rounded flex items-center justify-center border border-indigo-400/80 bg-indigo-500/80 text-white transition-all shrink-0";
+        }
+        if (lbl) {
+          lbl.innerHTML = `<span class="hidden sm:inline">Descanso Auto</span><span class="sm:hidden">Descanso</span>`;
+        }
+        btn.title = "Descanso automático ACTIVO (Lun–Vie 8:00 am – 6:30 pm). Desmárcalo si necesitas trabajar hoy fuera de horario o en un día de descanso.";
+      } else {
+        chk.innerHTML = '';
+        btn.className = "items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/45 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition-all shadow-md hover:scale-[1.02] active:scale-[0.98] shrink-0";
+        chk.className = "w-4 h-4 rounded flex items-center justify-center border border-emerald-400/80 bg-transparent text-emerald-300 transition-all shrink-0";
+        if (lbl) {
+          lbl.innerHTML = `<span class="hidden sm:inline">Descanso Auto · Off</span><span class="sm:hidden">Descanso Off</span>`;
+        }
+        btn.title = "Descanso automático DESACTIVADO (mostrando Trabajando aunque sea fuera de horario o fin de semana). Márcalo de nuevo para volver al horario automático normal.";
+      }
+    }
+
+    function refreshOpenCardDetailIfAny() {
+      const detailModal = document.getElementById('cardDetailModal');
+      if (detailModal && detailModal.classList.contains('active') && currentDetailTaskId) {
+        openCardDetailModal(currentDetailTaskId);
+      }
+    }
+
+    async function toggleAutoRestMode() {
+      if (!isAdmin) return;
+      const previousState = autoRestEnabled;
+      autoRestEnabled = !autoRestEnabled;
+
+      updateAutoRestUI();
+      lastOffHoursStatus = isOffHours();
+      renderBoard();
+      refreshOpenCardDetailIfAny();
+
+      const payloadDesc = JSON.stringify({
+        autoRestEnabled: autoRestEnabled,
+        updatedAt: Date.now()
+      });
+
+      try {
+        const checkRes = await fetch(`${SUPABASE_URL}?id=eq.system_schedule_config`, { headers: HEADERS });
+        if (!checkRes.ok) throw new Error('HTTP ' + checkRes.status);
+        const existing = await checkRes.json();
+
+        let saveRes;
+        if (Array.isArray(existing) && existing.length > 0) {
+          saveRes = await fetch(`${SUPABASE_URL}?id=eq.system_schedule_config`, {
+            method: 'PATCH',
+            headers: HEADERS,
+            body: JSON.stringify({ description: payloadDesc })
+          });
+        } else {
+          saveRes = await fetch(SUPABASE_URL, {
+            method: 'POST',
+            headers: HEADERS,
+            body: JSON.stringify({
+              id: 'system_schedule_config',
+              col_id: 'system_internal',
+              project: 'System',
+              tag_class: 'system',
+              title: 'Configuracion de Horario y Descanso',
+              description: payloadDesc,
+              priority: false
+            })
+          });
+        }
+
+        if (!saveRes.ok) throw new Error('HTTP ' + saveRes.status);
+      } catch (e) {
+        console.error("Error al guardar modo de descanso:", e);
+        autoRestEnabled = previousState;
+        updateAutoRestUI();
+        lastOffHoursStatus = isOffHours();
+        renderBoard();
+        refreshOpenCardDetailIfAny();
+        alert("No se pudo guardar el cambio en el servidor: " + e.message);
+      }
+    }
+
+    async function syncScheduleConfigFromServer() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}?id=eq.system_schedule_config`, { headers: HEADERS });
+        if (!res.ok) return;
+        const data = await res.json();
+        const prevEnabled = autoRestEnabled;
+        if (Array.isArray(data) && data.length > 0) {
+          applyScheduleConfigRow(data[0]);
+        }
+        const currentOff = isOffHours();
+        if (prevEnabled !== autoRestEnabled || currentOff !== lastOffHoursStatus) {
+          lastOffHoursStatus = currentOff;
+          updateAutoRestUI();
+          renderBoard();
+          refreshOpenCardDetailIfAny();
+        }
+      } catch (e) {}
+    }
+
     let lastOffHoursStatus = isOffHours();
+    let scheduleSyncCounter = 0;
     setInterval(() => {
       const current = isOffHours();
       if (current !== lastOffHoursStatus) {
         lastOffHoursStatus = current;
+        updateAutoRestUI();
         renderBoard();
+        refreshOpenCardDetailIfAny();
+      }
+      scheduleSyncCounter++;
+      if (scheduleSyncCounter >= 3 && document.visibilityState === 'visible') {
+        scheduleSyncCounter = 0;
+        syncScheduleConfigFromServer();
       }
     }, 15000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncScheduleConfigFromServer();
+      }
+    });
 
     // --- SISTEMA SILENCIOSO DE REGISTRO Y MONITOREO DE VISITAS (SOLO EXTERNOS) ---
     function getDeviceInfo() {
