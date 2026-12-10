@@ -1991,6 +1991,7 @@
         localStorage.setItem('cc17_is_admin', 'true');
         localStorage.setItem('cc17_is_admin_device', 'true');
         purgeAdminVisitsFromSupabase();
+        syncExpandedSubtasksFromData();
         closeAdminAuthModal();
         updateAdminUI();
         renderBoard();
@@ -2367,6 +2368,7 @@
         } else {
           tasksData = [];
         }
+        syncExpandedSubtasksFromData();
         updateAutoRestUI();
         lastOffHoursStatus = isOffHours();
         renderBoard();
@@ -2414,6 +2416,14 @@
     const expandedSubtasksCards = new Set();
     let openCardMenuId = null;
 
+    function syncExpandedSubtasksFromData() {
+      expandedSubtasksCards.clear();
+      tasksData.forEach(t => {
+        const { processOpen } = parseTaskDescription(t.description);
+        if (processOpen) expandedSubtasksCards.add(t.id);
+      });
+    }
+
     function escapeHtml(str) {
       if (!str) return '';
       return String(str)
@@ -2425,7 +2435,7 @@
     }
 
     function parseTaskDescription(rawDesc) {
-      if (!rawDesc) return { text: '', subtasks: [], order: null, colOrder: null, workingText: '', deliveryUrl: '', pauseReason: '', deliveryHidden: false };
+      if (!rawDesc) return { text: '', subtasks: [], order: null, colOrder: null, workingText: '', deliveryUrl: '', pauseReason: '', deliveryHidden: false, processOpen: false };
       let cleanText = rawDesc;
       let order = null;
       let colOrder = null;
@@ -2434,6 +2444,7 @@
       let deliveryUrl = '';
       let pauseReason = '';
       let deliveryHidden = false;
+      let processOpen = false;
 
       const orderMatch = cleanText.match(/<!--order:(-?\d+)-->/);
       if (orderMatch) {
@@ -2471,6 +2482,12 @@
         cleanText = cleanText.replace(/<!--delivery_hidden:(?:true|false)-->/, '').trim();
       }
 
+      const poMatch = cleanText.match(/<!--process_open:(true|false)-->/);
+      if (poMatch) {
+        processOpen = (poMatch[1] === 'true');
+        cleanText = cleanText.replace(/<!--process_open:(?:true|false)-->/, '').trim();
+      }
+
       const match = cleanText.match(/<!--subtasks:([\s\S]*?)-->/);
       if (match) {
         try {
@@ -2487,10 +2504,10 @@
         }
       }
 
-      return { text: cleanText.trim(), subtasks, order, colOrder, workingText, deliveryUrl, pauseReason, deliveryHidden };
+      return { text: cleanText.trim(), subtasks, order, colOrder, workingText, deliveryUrl, pauseReason, deliveryHidden, processOpen };
     }
 
-    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden, colOrder) {
+    function formatTaskDescription(text, subtasks, order, workingText, deliveryUrl, pauseReason, deliveryHidden, colOrder, processOpen) {
       const clean = (text || '').trim();
       const parts = [];
       if (clean) parts.push(clean);
@@ -2508,6 +2525,9 @@
       }
       if (deliveryHidden) {
         parts.push(`<!--delivery_hidden:true-->`);
+      }
+      if (processOpen) {
+        parts.push(`<!--process_open:true-->`);
       }
       if (pauseReason && typeof pauseReason === 'string' && pauseReason.trim()) {
         parts.push(`<!--pause_reason:${pauseReason.trim()}-->`);
@@ -2530,7 +2550,8 @@
         merged.deliveryUrl,
         merged.pauseReason,
         merged.deliveryHidden,
-        merged.colOrder
+        merged.colOrder,
+        merged.processOpen
       );
     }
 
@@ -2610,20 +2631,38 @@
       closeAllCardMenus();
     });
 
-    function toggleSubtasksList(taskId, event) {
+    async function toggleSubtasksList(taskId, event) {
       if (event) {
         event.stopPropagation();
         event.preventDefault();
       }
-      if (expandedSubtasksCards.has(taskId)) {
-        expandedSubtasksCards.delete(taskId);
-      } else {
+      const willOpen = !expandedSubtasksCards.has(taskId);
+      if (willOpen) {
         expandedSubtasksCards.add(taskId);
+      } else {
+        expandedSubtasksCards.delete(taskId);
       }
       renderBoard();
-      if (expandedSubtasksCards.has(taskId)) {
+      if (willOpen) {
         const input = document.getElementById(`new-subtask-input-${taskId}`);
         if (input) setTimeout(() => input.focus(), 60);
+      }
+
+      if (isAdmin) {
+        const task = tasksData.find(t => t.id === taskId);
+        if (task) {
+          task.description = updateTaskDescriptionMeta(task.description, { processOpen: willOpen });
+          try {
+            const res = await fetch(`${SUPABASE_URL}?id=eq.${taskId}`, {
+              method: 'PATCH',
+              headers: HEADERS,
+              body: JSON.stringify({ description: task.description })
+            });
+            if (!res.ok) console.warn("Aviso al guardar estado de proceso:", await res.text());
+          } catch (e) {
+            console.error("Error al guardar estado de proceso:", e);
+          }
+        }
       }
     }
 
