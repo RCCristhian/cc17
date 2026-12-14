@@ -778,6 +778,47 @@
       box-shadow: inset 0 0 12px rgba(0, 229, 153, 0.05);
     }
 
+    .subtask-drag-handle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(148, 163, 184, 0.42);
+      cursor: grab;
+      padding: 2px 1px;
+      margin-left: -2px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      touch-action: none;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .subtask-item:hover .subtask-drag-handle {
+      color: rgba(203, 213, 225, 0.85);
+    }
+
+    .subtask-drag-handle:hover {
+      color: #00E599 !important;
+      background-color: rgba(0, 229, 153, 0.12);
+    }
+
+    .subtask-drag-handle:active {
+      cursor: grabbing;
+    }
+
+    .subtask-item.is-dragging-subtask {
+      opacity: 0.35;
+      background: rgba(0, 229, 153, 0.08) !important;
+      border-radius: 6px;
+    }
+
+    .subtask-item.drag-over-top {
+      box-shadow: inset 0 2px 0 0 #00E599, 0 -2px 8px rgba(0, 229, 153, 0.35) !important;
+    }
+
+    .subtask-item.drag-over-bottom {
+      box-shadow: inset 0 -2px 0 0 #00E599, 0 2px 8px rgba(0, 229, 153, 0.35) !important;
+    }
+
     .subtask-working-badge {
       display: inline-flex;
       align-items: center;
@@ -2947,6 +2988,248 @@
       }
     }
 
+    // --- REORDENAMIENTO POR ARRASTRE DE PROCESOS (SUBTAREAS) ---
+    let draggedSubtask = null;
+    let lockedParentCardEl = null;
+
+    function unlockParentCardForSubtaskDrag() {
+      if (lockedParentCardEl) {
+        lockedParentCardEl.draggable = true;
+        lockedParentCardEl = null;
+      }
+    }
+
+    function lockParentCardForSubtaskDrag(el) {
+      if (!isAdmin || !el) return;
+      unlockParentCardForSubtaskDrag();
+      const card = el.closest('.kanban-card');
+      if (card) {
+        card.draggable = false;
+        lockedParentCardEl = card;
+        window.addEventListener('mouseup', unlockParentCardForSubtaskDrag, { once: true });
+      }
+    }
+
+    function clearSubtaskDragIndicators() {
+      document.querySelectorAll('.subtask-item.drag-over-top, .subtask-item.drag-over-bottom, .subtask-item.is-dragging-subtask').forEach(el => {
+        el.classList.remove('drag-over-top', 'drag-over-bottom', 'is-dragging-subtask');
+      });
+    }
+
+    function computeSubtaskTargetIndex(fromIndex, targetIndex, position) {
+      let toIndex = (position === 'before') ? targetIndex : targetIndex + 1;
+      if (fromIndex < toIndex) toIndex--;
+      return toIndex;
+    }
+
+    function handleSubtaskDragStart(e, taskId, fromIndex) {
+      if (!isAdmin) {
+        e.preventDefault();
+        return;
+      }
+      e.stopPropagation();
+      draggedSubtask = {
+        taskId,
+        fromIndex,
+        dropTargetIndex: null,
+        dropPosition: null
+      };
+      const rowEl = e.currentTarget;
+      setTimeout(() => {
+        if (rowEl) rowEl.classList.add('is-dragging-subtask');
+      }, 0);
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `subtask:${taskId}:${fromIndex}`);
+      }
+    }
+
+    function handleSubtaskDragOver(e, taskId, targetIndex) {
+      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+      const rowEl = e.currentTarget;
+      const listEl = rowEl.closest('.subtasks-list-container');
+      if (listEl) {
+        listEl.querySelectorAll('.subtask-item.drag-over-top, .subtask-item.drag-over-bottom').forEach(el => {
+          el.classList.remove('drag-over-top', 'drag-over-bottom');
+        });
+      }
+
+      const rect = rowEl.getBoundingClientRect();
+      const isTopHalf = (e.clientY - rect.top) < (rect.height / 2);
+      const position = isTopHalf ? 'before' : 'after';
+
+      draggedSubtask.dropTargetIndex = targetIndex;
+      draggedSubtask.dropPosition = position;
+
+      if (targetIndex !== draggedSubtask.fromIndex) {
+        rowEl.classList.add(isTopHalf ? 'drag-over-top' : 'drag-over-bottom');
+      }
+    }
+
+    function handleSubtaskListDragOver(e, taskId) {
+      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    }
+
+    function handleSubtaskDrop(e, taskId, targetIndex) {
+      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const fromIndex = draggedSubtask.fromIndex;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const isTopHalf = (e.clientY - rect.top) < (rect.height / 2);
+      const position = isTopHalf ? 'before' : 'after';
+      const toIndex = computeSubtaskTargetIndex(fromIndex, targetIndex, position);
+
+      clearSubtaskDragIndicators();
+      draggedSubtask = null;
+
+      if (fromIndex !== toIndex) {
+        reorderSubtask(taskId, fromIndex, toIndex);
+      }
+    }
+
+    function handleSubtaskListDrop(e, taskId) {
+      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const { fromIndex, dropTargetIndex, dropPosition } = draggedSubtask;
+      clearSubtaskDragIndicators();
+      draggedSubtask = null;
+
+      if (dropTargetIndex !== null && dropPosition) {
+        const toIndex = computeSubtaskTargetIndex(fromIndex, dropTargetIndex, dropPosition);
+        if (fromIndex !== toIndex) {
+          reorderSubtask(taskId, fromIndex, toIndex);
+        }
+      }
+    }
+
+    function handleSubtaskDragEnd(e) {
+      if (e) e.stopPropagation();
+      clearSubtaskDragIndicators();
+      unlockParentCardForSubtaskDrag();
+      draggedSubtask = null;
+    }
+
+    function handleSubtaskTouchStart(e, taskId, fromIndex) {
+      if (!isAdmin || !e.touches || e.touches.length !== 1) return;
+      e.stopPropagation();
+      const handleEl = e.currentTarget;
+      const itemEl = handleEl.closest('.subtask-item');
+      const listEl = handleEl.closest('.subtasks-list-container');
+      if (!itemEl || !listEl) return;
+
+      const startY = e.touches[0].clientY;
+      let moved = false;
+      let dropTargetIndex = null;
+      let dropPosition = null;
+
+      function onTouchMove(ev) {
+        if (!ev.touches || ev.touches.length !== 1) return;
+        const clientY = ev.touches[0].clientY;
+        if (!moved && Math.abs(clientY - startY) < 5) return;
+        moved = true;
+        ev.preventDefault();
+        ev.stopPropagation();
+        itemEl.classList.add('is-dragging-subtask');
+
+        const items = [...listEl.querySelectorAll('.subtask-item[data-subtask-idx]')];
+        items.forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
+
+        let bestItem = null;
+        let bestPos = 'after';
+        for (const el of items) {
+          const r = el.getBoundingClientRect();
+          if (clientY >= r.top && clientY <= r.bottom) {
+            bestItem = el;
+            bestPos = (clientY - r.top) < (r.height / 2) ? 'before' : 'after';
+            break;
+          }
+        }
+        if (!bestItem && items.length > 0) {
+          const firstR = items[0].getBoundingClientRect();
+          const lastR = items[items.length - 1].getBoundingClientRect();
+          if (clientY < firstR.top) {
+            bestItem = items[0];
+            bestPos = 'before';
+          } else if (clientY > lastR.bottom) {
+            bestItem = items[items.length - 1];
+            bestPos = 'after';
+          }
+        }
+
+        if (bestItem) {
+          const tIdx = parseInt(bestItem.getAttribute('data-subtask-idx'), 10);
+          dropTargetIndex = tIdx;
+          dropPosition = bestPos;
+          if (tIdx !== fromIndex) {
+            bestItem.classList.add(bestPos === 'before' ? 'drag-over-top' : 'drag-over-bottom');
+          }
+        }
+      }
+
+      function onTouchEnd() {
+        document.removeEventListener('touchmove', onTouchMove, { passive: false });
+        document.removeEventListener('touchend', onTouchEnd);
+        document.removeEventListener('touchcancel', onTouchEnd);
+        clearSubtaskDragIndicators();
+
+        if (moved && dropTargetIndex !== null && dropPosition) {
+          const toIndex = computeSubtaskTargetIndex(fromIndex, dropTargetIndex, dropPosition);
+          if (fromIndex !== toIndex) {
+            reorderSubtask(taskId, fromIndex, toIndex);
+          }
+        }
+      }
+
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+      document.addEventListener('touchend', onTouchEnd);
+      document.addEventListener('touchcancel', onTouchEnd);
+    }
+
+    async function reorderSubtask(taskId, fromIndex, toIndex) {
+      if (!isAdmin) return;
+      const task = tasksData.find(t => t.id === taskId);
+      if (!task) return;
+
+      const { subtasks } = parseTaskDescription(task.description);
+      if (fromIndex < 0 || fromIndex >= subtasks.length || toIndex < 0 || toIndex >= subtasks.length || fromIndex === toIndex) {
+        return;
+      }
+
+      const [movedItem] = subtasks.splice(fromIndex, 1);
+      subtasks.splice(toIndex, 0, movedItem);
+
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
+      expandedSubtasksCards.add(taskId);
+      renderBoard();
+
+      const detailModal = document.getElementById('cardDetailModal');
+      if (detailModal && detailModal.classList.contains('active')) {
+        openCardDetailModal(taskId);
+      }
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}?id=eq.${taskId}`, {
+          method: 'PATCH',
+          headers: HEADERS,
+          body: JSON.stringify({ description: task.description })
+        });
+        if (!res.ok) console.warn("Aviso al reordenar procesos:", await res.text());
+      } catch (e) {
+        console.error("Error al guardar orden de procesos:", e);
+      }
+    }
+
     function renderBoard() {
       updateProjectFilterDropdown();
 
@@ -3424,15 +3707,45 @@
                   </button>
                 ` : '';
 
+                const canDragSubtask = isAdmin && totalSubtasks > 1;
+                const dragHandleHtml = canDragSubtask ? `
+                  <span class="subtask-drag-handle"
+                        onclick="event.stopPropagation()"
+                        ontouchstart="handleSubtaskTouchStart(event, '${task.id}', ${sIdx})"
+                        title="Arrastra para reordenar este proceso">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="12" viewBox="0 0 10 14" fill="currentColor">
+                      <circle cx="2.5" cy="2.5" r="1.15"></circle>
+                      <circle cx="7.5" cy="2.5" r="1.15"></circle>
+                      <circle cx="2.5" cy="7" r="1.15"></circle>
+                      <circle cx="7.5" cy="7" r="1.15"></circle>
+                      <circle cx="2.5" cy="11.5" r="1.15"></circle>
+                      <circle cx="7.5" cy="11.5" r="1.15"></circle>
+                    </svg>
+                  </span>
+                ` : '';
+
                 const rowClickAttrs = isAdmin ? `
                   onclick="cycleSubtaskStatus('${task.id}', ${sIdx}, event)" 
                   oncontextmenu="cycleSubtaskStatusReverse('${task.id}', ${sIdx}, event)"
                 ` : '';
 
+                const rowDragAttrs = canDragSubtask ? `
+                  draggable="true"
+                  data-task-id="${task.id}"
+                  data-subtask-idx="${sIdx}"
+                  onmousedown="lockParentCardForSubtaskDrag(this)"
+                  ondragstart="handleSubtaskDragStart(event, '${task.id}', ${sIdx})"
+                  ondragover="handleSubtaskDragOver(event, '${task.id}', ${sIdx})"
+                  ondrop="handleSubtaskDrop(event, '${task.id}', ${sIdx})"
+                  ondragend="handleSubtaskDragEnd(event)"
+                ` : '';
+
                 return `
                   <div class="subtask-item ${isWorking ? 'is-working' : ''} flex items-center justify-between ${isAdmin ? 'group/st cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'} py-1 px-1.5 rounded-md transition-all" 
-                       ${rowClickAttrs}>
+                       ${rowClickAttrs}
+                       ${rowDragAttrs}>
                     <div class="flex items-center gap-2 flex-1 min-w-0 select-none">
+                      ${dragHandleHtml}
                       ${checkBtnHtml}
                       <span class="subtask-text text-xs ${isDone ? 'line-through text-slate-500' : isWorking ? 'text-white font-semibold' : 'text-slate-200'} truncate transition-all ${isAdmin ? 'hover:text-emerald-300' : ''}"
                             ${isAdmin ? `onclick="startRenameSubtask('${task.id}', ${sIdx}, event)" title="Clic para editar nombre de la fase"` : ''}>
@@ -3464,7 +3777,8 @@
               ` : '';
 
               subtaskListHtml = `
-                <div class="flex flex-col gap-0.5">
+                <div class="subtasks-list-container flex flex-col gap-0.5"
+                     ${isAdmin && totalSubtasks > 1 ? `ondragover="handleSubtaskListDragOver(event, '${task.id}')" ondrop="handleSubtaskListDrop(event, '${task.id}')"` : ''}>
                   ${itemsHtml}
                 </div>
                 ${addSubtaskInputHtml}
@@ -4794,6 +5108,9 @@
     }
 
     function handleDragStart(e) {
+      if (draggedSubtask || (e.target && e.target.closest && e.target.closest('.subtask-item'))) {
+        return;
+      }
       if (!isAdmin) {
         e.preventDefault();
         return;
@@ -4812,6 +5129,7 @@
     }
 
     async function handleDragEnd(e) {
+      if (!draggedCard || draggedCard !== this) return;
       this.classList.remove('dragging');
       stopDragAutoScroll();
       const targetCol = this.parentElement;
