@@ -767,8 +767,12 @@
       box-shadow: 0 0 8px rgba(0, 229, 153, 0.55);
     }
 
+    .subtasks-list-container {
+      position: relative;
+    }
+
     .subtask-item {
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: background-color 0.2s ease, border-color 0.2s ease, opacity 0.15s ease;
     }
 
     .subtask-item.is-working {
@@ -806,17 +810,11 @@
     }
 
     .subtask-item.is-dragging-subtask {
-      opacity: 0.35;
-      background: rgba(0, 229, 153, 0.08) !important;
+      opacity: 0.5;
+      background: rgba(0, 229, 153, 0.1) !important;
+      border: 1px dashed rgba(0, 229, 153, 0.65) !important;
       border-radius: 6px;
-    }
-
-    .subtask-item.drag-over-top {
-      box-shadow: inset 0 2px 0 0 #00E599, 0 -2px 8px rgba(0, 229, 153, 0.35) !important;
-    }
-
-    .subtask-item.drag-over-bottom {
-      box-shadow: inset 0 -2px 0 0 #00E599, 0 2px 8px rgba(0, 229, 153, 0.35) !important;
+      box-shadow: inset 0 0 12px rgba(0, 229, 153, 0.12);
     }
 
     .subtask-working-badge {
@@ -2988,7 +2986,7 @@
       }
     }
 
-    // --- REORDENAMIENTO POR ARRASTRE DE PROCESOS (SUBTAREAS) ---
+    // --- REORDENAMIENTO POR ARRASTRE DE PROCESOS (SUBTAREAS) CON EMPUJE EN VIVO ---
     let draggedSubtask = null;
     let lockedParentCardEl = null;
 
@@ -3010,16 +3008,73 @@
       }
     }
 
-    function clearSubtaskDragIndicators() {
-      document.querySelectorAll('.subtask-item.drag-over-top, .subtask-item.drag-over-bottom, .subtask-item.is-dragging-subtask').forEach(el => {
-        el.classList.remove('drag-over-top', 'drag-over-bottom', 'is-dragging-subtask');
+    function getDragAfterSubtask(listEl, draggedEl, clientY) {
+      const listRect = listEl.getBoundingClientRect();
+      const siblings = [...listEl.querySelectorAll('.subtask-item[data-subtask-idx]')].filter(el => el !== draggedEl);
+      for (const el of siblings) {
+        const elMidY = listRect.top + el.offsetTop + el.offsetHeight / 2;
+        if (clientY < elMidY) {
+          return el;
+        }
+      }
+      return null;
+    }
+
+    function moveSubtaskWithFlip(listEl, draggedEl, clientY) {
+      if (!listEl || !draggedEl) return;
+      const afterEl = getDragAfterSubtask(listEl, draggedEl, clientY);
+
+      // Si ya está exactamente en esa posición, no hacer nada
+      if (afterEl === null) {
+        if (listEl.lastElementChild === draggedEl) return;
+      } else {
+        if (draggedEl.nextElementSibling === afterEl) return;
+      }
+
+      // FLIP (First): capturar posición visual actual de cada proceso hermano
+      const siblings = [...listEl.querySelectorAll('.subtask-item[data-subtask-idx]')].filter(el => el !== draggedEl);
+      const firstTops = new Map();
+      siblings.forEach(el => firstTops.set(el, el.getBoundingClientRect().top));
+
+      // Mover el elemento arrastrado en el DOM para abrir espacio inmediatamente
+      if (afterEl === null) {
+        listEl.appendChild(draggedEl);
+      } else {
+        listEl.insertBefore(draggedEl, afterEl);
+      }
+
+      // FLIP (Invert & Play): deslizar suavemente los procesos empujados
+      siblings.forEach(el => {
+        const firstTop = firstTops.get(el);
+        el.style.transition = 'none';
+        el.style.transform = '';
+        const lastTop = el.getBoundingClientRect().top;
+        const deltaY = firstTop - lastTop;
+        if (Math.abs(deltaY) > 0.5) {
+          el.style.transform = `translateY(${deltaY}px)`;
+          void el.offsetHeight;
+          el.style.transition = 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+          el.style.transform = '';
+        } else {
+          el.style.transition = '';
+        }
       });
     }
 
-    function computeSubtaskTargetIndex(fromIndex, targetIndex, position) {
-      let toIndex = (position === 'before') ? targetIndex : targetIndex + 1;
-      if (fromIndex < toIndex) toIndex--;
-      return toIndex;
+    function onDocumentSubtaskDragOver(e) {
+      if (!isAdmin || !draggedSubtask) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      if (e.clientY > 0) {
+        moveSubtaskWithFlip(draggedSubtask.listEl, draggedSubtask.rowEl, e.clientY);
+      }
+    }
+
+    function onDocumentSubtaskKeyDown(e) {
+      if (e.key === 'Escape' && draggedSubtask) {
+        draggedSubtask.cancelled = true;
+      }
     }
 
     function handleSubtaskDragStart(e, taskId, fromIndex) {
@@ -3028,46 +3083,30 @@
         return;
       }
       e.stopPropagation();
+      const rowEl = e.currentTarget;
+      const listEl = rowEl.closest('.subtasks-list-container');
+      if (!listEl) return;
+
       draggedSubtask = {
         taskId,
         fromIndex,
-        dropTargetIndex: null,
-        dropPosition: null
+        rowEl,
+        listEl,
+        committed: false,
+        cancelled: false
       };
-      const rowEl = e.currentTarget;
+
       setTimeout(() => {
         if (rowEl) rowEl.classList.add('is-dragging-subtask');
       }, 0);
+
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', `subtask:${taskId}:${fromIndex}`);
       }
-    }
 
-    function handleSubtaskDragOver(e, taskId, targetIndex) {
-      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-
-      const rowEl = e.currentTarget;
-      const listEl = rowEl.closest('.subtasks-list-container');
-      if (listEl) {
-        listEl.querySelectorAll('.subtask-item.drag-over-top, .subtask-item.drag-over-bottom').forEach(el => {
-          el.classList.remove('drag-over-top', 'drag-over-bottom');
-        });
-      }
-
-      const rect = rowEl.getBoundingClientRect();
-      const isTopHalf = (e.clientY - rect.top) < (rect.height / 2);
-      const position = isTopHalf ? 'before' : 'after';
-
-      draggedSubtask.dropTargetIndex = targetIndex;
-      draggedSubtask.dropPosition = position;
-
-      if (targetIndex !== draggedSubtask.fromIndex) {
-        rowEl.classList.add(isTopHalf ? 'drag-over-top' : 'drag-over-bottom');
-      }
+      document.addEventListener('dragover', onDocumentSubtaskDragOver);
+      document.addEventListener('keydown', onDocumentSubtaskKeyDown);
     }
 
     function handleSubtaskListDragOver(e, taskId) {
@@ -3075,24 +3114,27 @@
       e.preventDefault();
       e.stopPropagation();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      if (e.clientY > 0) {
+        moveSubtaskWithFlip(draggedSubtask.listEl, draggedSubtask.rowEl, e.clientY);
+      }
     }
 
-    function handleSubtaskDrop(e, taskId, targetIndex) {
-      if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
-      e.preventDefault();
-      e.stopPropagation();
+    function finishSubtaskDrag(shouldCommit) {
+      document.removeEventListener('dragover', onDocumentSubtaskDragOver);
+      document.removeEventListener('keydown', onDocumentSubtaskKeyDown);
 
-      const fromIndex = draggedSubtask.fromIndex;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const isTopHalf = (e.clientY - rect.top) < (rect.height / 2);
-      const position = isTopHalf ? 'before' : 'after';
-      const toIndex = computeSubtaskTargetIndex(fromIndex, targetIndex, position);
-
-      clearSubtaskDragIndicators();
+      const state = draggedSubtask;
       draggedSubtask = null;
+      unlockParentCardForSubtaskDrag();
 
-      if (fromIndex !== toIndex) {
-        reorderSubtask(taskId, fromIndex, toIndex);
+      if (!state) return;
+      if (state.rowEl) state.rowEl.classList.remove('is-dragging-subtask');
+
+      if (shouldCommit && !state.committed && !state.cancelled) {
+        state.committed = true;
+        commitSubtaskDomOrder(state.taskId, state.listEl);
+      } else if (!state.committed) {
+        renderBoard();
       }
     }
 
@@ -3100,24 +3142,12 @@
       if (!isAdmin || !draggedSubtask || draggedSubtask.taskId !== taskId) return;
       e.preventDefault();
       e.stopPropagation();
-
-      const { fromIndex, dropTargetIndex, dropPosition } = draggedSubtask;
-      clearSubtaskDragIndicators();
-      draggedSubtask = null;
-
-      if (dropTargetIndex !== null && dropPosition) {
-        const toIndex = computeSubtaskTargetIndex(fromIndex, dropTargetIndex, dropPosition);
-        if (fromIndex !== toIndex) {
-          reorderSubtask(taskId, fromIndex, toIndex);
-        }
-      }
+      finishSubtaskDrag(true);
     }
 
     function handleSubtaskDragEnd(e) {
       if (e) e.stopPropagation();
-      clearSubtaskDragIndicators();
-      unlockParentCardForSubtaskDrag();
-      draggedSubtask = null;
+      finishSubtaskDrag(true);
     }
 
     function handleSubtaskTouchStart(e, taskId, fromIndex) {
@@ -3130,8 +3160,6 @@
 
       const startY = e.touches[0].clientY;
       let moved = false;
-      let dropTargetIndex = null;
-      let dropPosition = null;
 
       function onTouchMove(ev) {
         if (!ev.touches || ev.touches.length !== 1) return;
@@ -3141,53 +3169,17 @@
         ev.preventDefault();
         ev.stopPropagation();
         itemEl.classList.add('is-dragging-subtask');
-
-        const items = [...listEl.querySelectorAll('.subtask-item[data-subtask-idx]')];
-        items.forEach(el => el.classList.remove('drag-over-top', 'drag-over-bottom'));
-
-        let bestItem = null;
-        let bestPos = 'after';
-        for (const el of items) {
-          const r = el.getBoundingClientRect();
-          if (clientY >= r.top && clientY <= r.bottom) {
-            bestItem = el;
-            bestPos = (clientY - r.top) < (r.height / 2) ? 'before' : 'after';
-            break;
-          }
-        }
-        if (!bestItem && items.length > 0) {
-          const firstR = items[0].getBoundingClientRect();
-          const lastR = items[items.length - 1].getBoundingClientRect();
-          if (clientY < firstR.top) {
-            bestItem = items[0];
-            bestPos = 'before';
-          } else if (clientY > lastR.bottom) {
-            bestItem = items[items.length - 1];
-            bestPos = 'after';
-          }
-        }
-
-        if (bestItem) {
-          const tIdx = parseInt(bestItem.getAttribute('data-subtask-idx'), 10);
-          dropTargetIndex = tIdx;
-          dropPosition = bestPos;
-          if (tIdx !== fromIndex) {
-            bestItem.classList.add(bestPos === 'before' ? 'drag-over-top' : 'drag-over-bottom');
-          }
-        }
+        moveSubtaskWithFlip(listEl, itemEl, clientY);
       }
 
       function onTouchEnd() {
         document.removeEventListener('touchmove', onTouchMove, { passive: false });
         document.removeEventListener('touchend', onTouchEnd);
         document.removeEventListener('touchcancel', onTouchEnd);
-        clearSubtaskDragIndicators();
+        itemEl.classList.remove('is-dragging-subtask');
 
-        if (moved && dropTargetIndex !== null && dropPosition) {
-          const toIndex = computeSubtaskTargetIndex(fromIndex, dropTargetIndex, dropPosition);
-          if (fromIndex !== toIndex) {
-            reorderSubtask(taskId, fromIndex, toIndex);
-          }
+        if (moved) {
+          commitSubtaskDomOrder(taskId, listEl);
         }
       }
 
@@ -3196,20 +3188,29 @@
       document.addEventListener('touchcancel', onTouchEnd);
     }
 
-    async function reorderSubtask(taskId, fromIndex, toIndex) {
-      if (!isAdmin) return;
+    async function commitSubtaskDomOrder(taskId, listEl) {
+      if (!isAdmin || !listEl) return;
       const task = tasksData.find(t => t.id === taskId);
       if (!task) return;
 
       const { subtasks } = parseTaskDescription(task.description);
-      if (fromIndex < 0 || fromIndex >= subtasks.length || toIndex < 0 || toIndex >= subtasks.length || fromIndex === toIndex) {
+      const newOrderIndices = [...listEl.querySelectorAll('.subtask-item[data-subtask-idx]')]
+        .map(el => parseInt(el.getAttribute('data-subtask-idx'), 10))
+        .filter(idx => !isNaN(idx) && idx >= 0 && idx < subtasks.length);
+
+      if (newOrderIndices.length !== subtasks.length) {
+        renderBoard();
         return;
       }
 
-      const [movedItem] = subtasks.splice(fromIndex, 1);
-      subtasks.splice(toIndex, 0, movedItem);
+      const changed = newOrderIndices.some((origIdx, pos) => origIdx !== pos);
+      if (!changed) {
+        renderBoard();
+        return;
+      }
 
-      task.description = updateTaskDescriptionMeta(task.description, { subtasks });
+      const reorderedSubtasks = newOrderIndices.map(origIdx => subtasks[origIdx]);
+      task.description = updateTaskDescriptionMeta(task.description, { subtasks: reorderedSubtasks });
       expandedSubtasksCards.add(taskId);
       renderBoard();
 
@@ -3735,8 +3736,6 @@
                   data-subtask-idx="${sIdx}"
                   onmousedown="lockParentCardForSubtaskDrag(this)"
                   ondragstart="handleSubtaskDragStart(event, '${task.id}', ${sIdx})"
-                  ondragover="handleSubtaskDragOver(event, '${task.id}', ${sIdx})"
-                  ondrop="handleSubtaskDrop(event, '${task.id}', ${sIdx})"
                   ondragend="handleSubtaskDragEnd(event)"
                 ` : '';
 
