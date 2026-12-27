@@ -238,6 +238,13 @@ dialog[open]:has(#vl){display:flex;flex-direction:column;overflow:hidden}dialog:
 /* celular: sin el cuadro de fases, barra del ancho de todo y columnas en el mismo orden que en computadora */
 @media(max-width:700px){.top>.gf{display:none}#vivo{justify-self:stretch;width:100%}#vivo .isla{width:100%;box-sizing:border-box}.isla.viv .fr{flex:1}}
 @media(max-width:700px){.adm header{top:-55px}}
+/* celular y tablet: primero lo que se hace ahora, luego lo detenido y lo que hay que revisar */
+@media(max-width:1100px){.c-in-progress{order:-2}.c-review{order:-1}}@media(max-width:700px){.c-paused{order:-1}}
+/* onda más viva cuando se está trabajando; en celular va a ambos lados del texto centrado */
+.isla .od{display:none}.isla.viv:not(.zz) .on i{animation-duration:1.15s;animation-delay:calc(var(--n)*.11s - 6s);background:#34e065;box-shadow:0 0 6px #30d15899}.isla.viv:not(.zz) .on{height:20px}
+.ft .isla.viv:not(.zz) .on{height:19px}.ft .isla.viv:not(.zz) .on i{width:2.5px}
+@media(max-width:700px){#vivo .isla.viv{padding:0 14px;gap:11px;justify-content:center;text-align:center}#vivo .isla.viv .fr{flex:0 1 auto}#vivo .isla.viv .on{display:flex;flex:1 1 0;min-width:28px;justify-content:flex-end;overflow:hidden;gap:3.5px;height:20px;-webkit-mask:linear-gradient(90deg,#0000,#000 55%);mask:linear-gradient(90deg,#0000,#000 55%)}#vivo .isla.viv .od{transform:scaleX(-1)}#vivo .isla.viv .on i{flex:none;width:3px;display:block!important}#vivo .isla.viv:not(.zz) .on{height:30px}#vivo .isla.zz .on{height:14px!important}
+.isla.viv:not(.zz){box-shadow:inset 0 0 0 1px #30d15866,0 0 18px #30d15826}}
 
 .car{margin-bottom:20px}.car .bt{margin-top:14px}#der .ic{position:relative}.nv{position:absolute;top:-3px;right:-4px;background:#0071e3;color:#fff;border-radius:99px;min-width:19px;padding:0 5px;font-size:11px;line-height:19px;font-weight:700}.nue{background:#0071e3;color:#fff;border-radius:5px;font-size:11px;padding:1px 6px;margin-left:4px}@media(max-width:700px){#der [data-a=visi]{display:none}}
 </style></head><body class="en">
@@ -312,7 +319,7 @@ const ART={modelado:'el ',texturizado:'el ',interiorismo:'el ',iluminación:'la 
 const ONDA=onda(18);let vh='';
 function vivo(){const b=$('#vivo'),A=S.t.filter(t=>viva(t)&&(!proy||t.proy===proy)),z=fuera();let H='';
 if(nota){const de=admin&&undo&&!nota.sin,ac=nota.ac||[];H=`<div class="isla av ${de||ac.length?'':'no'}" role="status"><span class="ck">✓</span><span>${e(nota.x)}</span>${nota.s?`<span class="s">${e(nota.s)}</span>`:''}${ac.map((x,i)=>`<button class="p" data-a="toca" data-v="${i}">${e(x[0])}</button>`).join('')}${de?'<button data-a="des">Deshacer</button>':''}</div>`}
-else if(A.length){giro%=A.length;const t=A[giro],g=z?vuelve()+' con':haciendo(t);H=`<button class="isla viv ${z?'zz':''}" data-a="abre" data-t="${t.id}" title="${e(g+' '+t.tit+', '+t.proy)}">${ONDA}<span class="fr"><span>${e(g)}</span> <b>${e(t.tit)}</b></span><span class="tp pj" style="${ps(t.proy)}">${e(t.proy)}</span></button>`}
+else if(A.length){giro%=A.length;const t=A[giro],g=z?vuelve()+' con':haciendo(t);H=`<button class="isla viv ${z?'zz':''}" data-a="abre" data-t="${t.id}" title="${e(g+' '+t.tit+', '+t.proy)}">${ONDA}<span class="fr"><span>${e(g)}</span> <b>${e(t.tit)}</b></span><span class="tp pj" style="${ps(t.proy)}">${e(t.proy)}</span>${ONDA.replace('on ond','on ond od')}</button>`}
 else{const u=S.e.filter(v=>!proy||v.proy===proy).at(-1);if(u)H=`<div class="isla fin"><span>Último avance</span><span class="s">${e(u.x)}, ${e(u.tit)}</span></div>`}
 const k=H.replace(/--a:[\d.]+/g,'');if(k===vh)return;vh=k;b.innerHTML=H;b.firstElementChild?.classList.add('sal')}
 setInterval(()=>{if(!nota&&!document.hidden&&!$('#dlg').open){giro++;vivo()}},8000);let ff=fuera();setInterval(()=>{if(ff!==fuera()){ff=fuera();pinta()}},30000);
